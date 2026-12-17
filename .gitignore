@@ -1,0 +1,18 @@
+node_modules/
+dist/
+.wrangler/
+.dev.vars
+.env
+.env.*
+!.env.example
+*.log
+.DS_Store
+
+# Downloaded source drawings (large, not ours)
+samples/source/
+
+# Private build notes and agent files (kept local only)
+.claude/
+CLAUDE.md
+HANDOFF.md
+NOTES.md
