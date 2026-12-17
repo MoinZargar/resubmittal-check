@@ -1,4 +1,4 @@
-# BackCheck
+# Resubmittal Check
 
 Checks whether the mistakes a building plan reviewer pointed out were really fixed in the new drawings.
 
@@ -8,7 +8,7 @@ Checks whether the mistakes a building plan reviewer pointed out were really fix
 
 A city officer reviews house drawings and sends back a list of mistakes. The designer fixes them and sends new drawings. The officer then has to search through the drawings again to see if each mistake was fixed.
 
-## What BackCheck will do
+## What Resubmittal Check will do
 
 Input:
 
