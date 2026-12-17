@@ -16,3 +16,7 @@ samples/source/
 CLAUDE.md
 HANDOFF.md
 NOTES.md
+
+# Made by scripts/prepare-web.ts
+web/public/sample/
+web/public/pdfjs/

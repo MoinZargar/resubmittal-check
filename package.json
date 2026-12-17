@@ -1,0 +1,23 @@
+{
+  "name": "resubmittal-check",
+  "private": true,
+  "type": "module",
+  "workspaces": [
+    "worker",
+    "web"
+  ],
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "test": "npm -w worker run test",
+    "typecheck": "npm -w worker run typecheck && npm -w web run typecheck",
+    "dev": "npm -w web run dev",
+    "db:up": "docker compose up -d --wait",
+    "db:migrate": "tsx scripts/migrate.ts",
+    "db:check": "tsx scripts/check-db.ts"
+  },
+  "devDependencies": {
+    "tsx": "^4.23.16"
+  }
+}

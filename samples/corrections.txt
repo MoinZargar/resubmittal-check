@@ -1,0 +1,12 @@
+1. Window B is too small, min 5 sq ft.
+2. Window D must be at least 2'-6" wide.
+3. Door 2 must be at least 2'-8" wide.
+4. Door 1 must be at least 3'-0" wide.
+5. Window C must be tempered.
+6. Bedroom ceiling must be at least 7'-6".
+7. Add a smoke detector in the bedroom.
+8. Attic access must be at least 22" x 30" and have 30" headroom.
+9. Hallway is too narrow.
+10. Bathroom must be at least 6'-0" wide.
+11. Pony wall must be at most 4'-0" high.
+12. Engineer must confirm the roof design.

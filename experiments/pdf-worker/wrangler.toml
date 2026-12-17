@@ -1,0 +1,22 @@
+# Phase 2 test only: can a free Worker read the sample PDF? Delete after the test.
+name = "resubmittal-pdf-test"
+main = "index.ts"
+compatibility_date = "2026-12-01"
+compatibility_flags = ["nodejs_compat"]
+
+[observability]
+enabled = true
+
+[[kv_namespaces]]
+binding = "FILES"
+id = "fd9fbdf757df4c81a23fb08dda2d918e"
+
+[[queues.producers]]
+queue = "resub-pdf-test-q"
+binding = "JOBS"
+
+[[queues.consumers]]
+queue = "resub-pdf-test-q"
+max_batch_size = 1
+max_concurrency = 3
+max_retries = 0
