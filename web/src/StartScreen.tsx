@@ -1,4 +1,5 @@
 import { useRef, useState } from "react";
+import { ApiProblem, createReview, sendDrawing, startReview } from "./api";
 import { plainText } from "../../worker/src/core/pageText";
 import { FileProblem, MAX_MB, readFile, type ReadFile } from "./readFile";
 
@@ -51,7 +52,7 @@ function FilePicker({ title, slot, choose }: { title: string; slot: Slot; choose
   );
 }
 
-export function StartScreen({ onSample }: { onSample: () => void }) {
+export function StartScreen({ onSample, onReview }: { onSample: () => void; onReview: (id: string) => void }) {
   const [letter, setLetter] = useState("");
   const [tried, setTried] = useState(false);
   const before = useSlot();
@@ -66,6 +67,33 @@ export function StartScreen({ onSample }: { onSample: () => void }) {
     missing.push("The old and new drawing are the same file. Choose a different one.");
   }
   if (!letter.trim()) missing.push("Add your list of mistakes.");
+
+  const [step, setStep] = useState("");
+  const [problem, setProblem] = useState("");
+  // If sending stops half way, the next try uses the same review and does not count as a new one.
+  const begun = useRef<{ id: string; letter: string } | null>(null);
+  const send = async () => {
+    setTried(true);
+    if (missing.length || step || before.slot.state !== "ready" || after.slot.state !== "ready") return;
+    setProblem("");
+    try {
+      setStep("Starting…");
+      if (begun.current?.letter !== letter) {
+        begun.current = { id: (await createReview(after.slot.read.name.replace(/\.pdf$/i, ""), letter)).id, letter };
+      }
+      const { id } = begun.current!;
+      setStep("Sending the old drawing…");
+      await sendDrawing(id, "old", before.slot.read);
+      setStep("Sending the new drawing…");
+      await sendDrawing(id, "new", after.slot.read);
+      await startReview(id);
+      onReview(id);
+    } catch (e) {
+      if (e instanceof ApiProblem && (e.status === 404 || e.status === 409)) begun.current = null;
+      setProblem(e instanceof ApiProblem ? e.message : "Something went wrong. Please try again.");
+      setStep("");
+    }
+  };
 
   return (
     <div className="start">
@@ -82,8 +110,9 @@ export function StartScreen({ onSample }: { onSample: () => void }) {
           </div>
         </section>
 
-        <form onSubmit={(e) => { e.preventDefault(); setTried(true); }}>
+        <form onSubmit={(e) => { e.preventDefault(); void send(); }}>
           <h3>Check your own drawings</h3>
+          <fieldset disabled={!!step}>
           <div className="drops">
             <FilePicker title="Old drawing" {...before} />
             <FilePicker title="New drawing" {...after} />
@@ -109,14 +138,16 @@ export function StartScreen({ onSample }: { onSample: () => void }) {
             {letterFile.slot.state === "reading" && <p>Reading {letterFile.slot.name}…</p>}
             {letterFile.slot.state === "problem" && <p className="bad" role="alert">{letterFile.slot.message}</p>}
           </div>
+          </fieldset>
           <div className="send">
-            <button className="primary" type="submit">Check drawings</button>
+            <button className="primary" type="submit" disabled={!!step}>Check drawings</button>
+            {step && <p role="status">{step}</p>}
             <div role="alert">
               {tried && missing.length > 0 && <ul className="bad">{missing.map((m) => <li key={m}>{m}</li>)}</ul>}
-              {tried && !missing.length && <p>Your files are read and ready. Checking them is not connected yet.</p>}
+              {!missing.length && problem && <p className="bad">{problem}</p>}
             </div>
           </div>
-          <p className="limits">PDF up to {MAX_MB} MB each. Scanned drawings do not work yet.</p>
+          <p className="limits">PDF up to {MAX_MB} MB each. Scanned drawings do not work yet. Drawings are deleted after 7 days.</p>
         </form>
       </main>
     </div>

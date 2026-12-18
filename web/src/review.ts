@@ -2,13 +2,23 @@ import type { ExtraChange } from "../../worker/src/core/extraChanges";
 import type { Answer, Proof, Result } from "../../worker/src/core/types";
 
 export type { Answer, Proof };
-export interface Mistake extends Result { id: number; text: string }
+export interface Mistake extends Omit<Result, "answer"> {
+  /** The number in the letter. */
+  id: number;
+  /** Its id in the database. The sample has none. */
+  saveId?: string;
+  text: string;
+  status: "queued" | "done" | "failed";
+  /** Empty while it is being checked, or when the check failed. */
+  answer: Answer | null;
+}
+export interface Extra extends ExtraChange { id: string }
 export interface Review {
   project: string;
   oldPdf: string;
   newPdf: string;
   mistakes: Mistake[];
-  extra: ExtraChange[];
+  extra: Extra[];
 }
 export type Decision = "accepted" | "rejected";
 

@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { clampScale, drawView, overlay, PAGE, type View } from "./pdf";
+import { clampScale, drawView, overlay, type View } from "./pdf";
 import type { Proof } from "./review";
 
 interface Props {
@@ -133,10 +133,7 @@ export function DrawingPane({ label, urls, view, proof, note, onMove, onSize }: 
 }
 
 /** Centre a proof box with enough around it to see where it is. */
-export function viewOf(proof: Proof | null, w: number, h: number): View {
-  if (!proof) {
-    return { page: 2, x: PAGE.width / 2, y: PAGE.height / 2, scale: Math.min(w / PAGE.width, h / PAGE.height) * 0.97 };
-  }
+export function viewOf(proof: Proof, w: number, h: number): View {
   const [l, t, r, b] = proof.box;
   const scale = Math.min(Math.max(w / 430, 19 / (b - t)), (w * 0.7) / (r - l), 4);
   return { page: proof.page, x: (l + r) / 2, y: (t + b) / 2, scale };

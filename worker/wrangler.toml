@@ -1,0 +1,62 @@
+name = "resubmittal-check"
+main = "src/index.ts"
+compatibility_date = "2026-12-01"
+compatibility_flags = ["nodejs_compat"]
+
+[observability]
+enabled = true
+
+[assets]
+directory = "../web/dist"
+binding = "ASSETS"
+not_found_handling = "single-page-application"
+run_worker_first = ["/api/*"]
+
+[vars]
+GEMINI_MODEL = "gemini-3.5-flash-lite"
+# KV free plan holds 1 GB. Files stay 7 days at about 15 MB per review, so 10 a day is the most that fits.
+DAILY_REVIEWS = "10"
+
+[[kv_namespaces]]
+binding = "FILES"
+id = "fd9fbdf757df4c81a23fb08dda2d918e"
+
+[[hyperdrive]]
+binding = "HYPERDRIVE"
+id = "ec08c4ed5b2248148b70821932ddebe3"
+# `wrangler dev` uses this database on the laptop, never the live one.
+localConnectionString = "postgresql://app:app@127.0.0.1:5434/resubmittal_check"
+
+[[queues.producers]]
+queue = "resub-prepare-q"
+binding = "PREPARE_Q"
+
+[[queues.producers]]
+queue = "resub-checks-q"
+binding = "CHECKS_Q"
+
+[[queues.consumers]]
+queue = "resub-prepare-q"
+max_batch_size = 1
+max_concurrency = 1
+max_retries = 3
+dead_letter_queue = "resub-prepare-dlq"
+
+[[queues.consumers]]
+queue = "resub-checks-q"
+max_batch_size = 1
+max_concurrency = 3
+max_retries = 3
+dead_letter_queue = "resub-checks-dlq"
+
+[[queues.consumers]]
+queue = "resub-prepare-dlq"
+max_batch_size = 1
+max_concurrency = 1
+max_retries = 5
+
+[[queues.consumers]]
+queue = "resub-checks-dlq"
+max_batch_size = 1
+max_concurrency = 1
+max_retries = 5

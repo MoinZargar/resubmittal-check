@@ -13,9 +13,11 @@
     "test": "npm -w worker run test",
     "typecheck": "npm -w worker run typecheck && npm -w web run typecheck",
     "dev": "npm -w web run dev",
+    "dev:api": "npm -w worker run dev",
     "db:up": "docker compose up -d --wait",
     "db:migrate": "tsx scripts/migrate.ts",
-    "db:check": "tsx scripts/check-db.ts"
+    "db:check": "tsx scripts/check-db.ts",
+    "jobs:check": "tsx scripts/check-jobs.ts"
   },
   "devDependencies": {
     "tsx": "^4.23.16"

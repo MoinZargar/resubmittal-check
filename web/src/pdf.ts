@@ -22,7 +22,17 @@ export function openPdf(url: string): Promise<PDFDocumentProxy> {
 /** What a pane shows: a page, the point in its centre, and pixels per PDF point. */
 export interface View { page: number; x: number; y: number; scale: number }
 
-export const PAGE = { width: 2592, height: 1728 };
+export interface PageSize { width: number; height: number }
+
+/** The size of every page in PDF points. */
+export async function pageSizes(url: string): Promise<PageSize[]> {
+  const doc = await openPdf(url);
+  return Promise.all(Array.from({ length: doc.numPages }, async (_, i) => {
+    const { width, height } = (await doc.getPage(i + 1)).getViewport({ scale: 1 });
+    return { width, height };
+  }));
+}
+
 export const clampScale = (s: number) => Math.min(8, Math.max(0.1, s));
 
 /** Draw the part of a page that the pane shows. */

@@ -153,3 +153,13 @@ u { color: var(--blue); text-underline-offset: 2px; }
   .drops { grid-template-columns: 1fr; }
   .send { flex-direction: column; align-items: stretch; }
 }
+fieldset { border: 0; padding: 0; min-width: 0; display: grid; gap: 16px; }
+fieldset:disabled { opacity: .6; }
+.primary:disabled { opacity: .6; cursor: default; }
+.message { display: grid; gap: 12px; justify-items: start; }
+.message progress { width: 260px; background: var(--line); accent-color: var(--blue); appearance: auto; }
+
+/* Waiting and failed checks */
+.tag.queued { color: var(--soft); font-weight: 500; }
+.tag.failed { color: #b3261e; }
+.problem { position: fixed; z-index: 2; top: 58px; left: 50%; transform: translateX(-50%); background: #b3261e; color: #fff; padding: 8px 16px; border-radius: 5px; font-weight: 600; }

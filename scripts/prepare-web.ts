@@ -17,11 +17,11 @@ const saved = JSON.parse(readFileSync("samples/scores/gemini-3.5-flash-lite.json
 const rows = (saved.rows as { id: number; mistake: string; form: Form }[]).filter((r) => r.id <= 12);
 const load = async (f: string) => (await readPdf(new Uint8Array(readFileSync(`samples/${f}`)))).pages;
 const [before, after] = [await load("old.pdf"), await load("new.pdf")];
-const mistakes = rows.map((r) => ({ id: r.id, text: r.mistake, ...checkMistake(r.form, r.mistake, before, after) }));
+const mistakes = rows.map((r) => ({ id: r.id, text: r.mistake, status: "done", ...checkMistake(r.form, r.mistake, before, after) }));
 writeFileSync(`${PUBLIC}/sample/review.json`, JSON.stringify({
   project: "Small house, plan C",
   oldPdf: "/sample/old.pdf",
   newPdf: "/sample/new.pdf",
   mistakes,
-  extra: findExtraChanges(before, after, mistakes),
+  extra: findExtraChanges(before, after, mistakes).map((x, i) => ({ id: `x${i}`, ...x })),
 }));
