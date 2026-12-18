@@ -22,7 +22,7 @@ async function run(queue: string, body: unknown, env: Env): Promise<void> {
   switch (queue) {
     case "resub-prepare-q": return prepare(body as PrepareMsg, env);
     case "resub-checks-q": return check(body as CheckMsg, env);
-    case "resub-prepare-dlq": return failReview(env, (body as PrepareMsg).reviewId, "We could not read this letter. Please start again.");
+    case "resub-prepare-dlq": return failReview(env, (body as PrepareMsg).reviewId, "We could not read this correction list. Please start again.");
     case "resub-checks-dlq": return checkFailed(body as CheckMsg, env);
     default: throw new Error(`Unknown queue ${queue}`);
   }

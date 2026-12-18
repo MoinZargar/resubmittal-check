@@ -3,7 +3,7 @@ import type { Answer, Proof, Result } from "../../worker/src/core/types";
 
 export type { Answer, Proof };
 export interface Mistake extends Omit<Result, "answer"> {
-  /** The number in the letter. */
+  /** The number in the correction list. */
   id: number;
   /** Its id in the database. The sample has none. */
   saveId?: string;
@@ -19,6 +19,8 @@ export interface Review {
   newPdf: string;
   mistakes: Mistake[];
   extra: Extra[];
+  /** The drawings differ too much to list the extra changes. */
+  tooManyChanges?: boolean;
 }
 export type Decision = "accepted" | "rejected";
 

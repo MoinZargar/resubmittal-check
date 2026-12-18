@@ -23,6 +23,7 @@ interface Reply {
   project: string | null;
   status: LiveReview["status"];
   error: string | null;
+  tooManyChanges: boolean;
   mistakes: { id: string; no: number; text: string; status: Mistake["status"]; answer: Mistake["answer"]; reason: string | null; old: Proof | null; new: Proof | null; officer: Officer }[];
   extras: { id: string; title: string; detail: string; old: Proof | null; new: Proof | null; officer: Officer }[];
 }
@@ -45,6 +46,7 @@ export async function getReview(id: string): Promise<LiveReview> {
     decisions,
     review: {
       project: r.project ?? "",
+      tooManyChanges: r.tooManyChanges,
       oldPdf: `/api/reviews/${id}/files/old`,
       newPdf: `/api/reviews/${id}/files/new`,
       mistakes: r.mistakes.map((m) => ({ id: m.no, saveId: m.id, text: m.text, status: m.status, answer: m.answer, reason: m.reason ?? "", old: m.old, new: m.new })),

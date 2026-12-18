@@ -66,7 +66,7 @@ export function StartScreen({ onSample, onReview }: { onSample: () => void; onRe
   if (before.slot.state === "ready" && after.slot.state === "ready" && before.slot.read.sha256 === after.slot.read.sha256) {
     missing.push("The old and new drawing are the same file. Choose a different one.");
   }
-  if (!letter.trim()) missing.push("Add your list of mistakes.");
+  if (!letter.trim()) missing.push("Add your correction list.");
 
   const [step, setStep] = useState("");
   const [problem, setProblem] = useState("");
@@ -101,12 +101,12 @@ export function StartScreen({ onSample, onReview }: { onSample: () => void; onRe
       <main>
         <section className="intro">
           <div>
-            <h2>Check if the mistakes in your letter were fixed in the new drawings</h2>
-            <p>For each mistake you see the old value, the new value and the exact place in both drawings. You decide.</p>
+            <h2>Check if your corrections were made in the new drawings</h2>
+            <p>For each correction you see the old value, the new value and the exact place in both drawings. You decide.</p>
           </div>
           <div className="try">
             <button className="primary" onClick={onSample}>Try sample</button>
-            <small>A small house with 12 mistakes</small>
+            <small>A small house with 12 corrections</small>
           </div>
         </section>
 
@@ -127,14 +127,14 @@ export function StartScreen({ onSample, onReview }: { onSample: () => void; onRe
               if (f) { e.preventDefault(); void letterFile.choose(f); }
             }}
           >
-            <label htmlFor="letter"><strong>Mistakes</strong></label>
+            <label htmlFor="letter"><strong>Correction list</strong></label>
             <label className="link">
               <input type="file" accept="application/pdf,.pdf"
                 onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; if (f) void letterFile.choose(f); }} />
-              <u>Choose the letter as a PDF</u>
+              <u>Choose it as a PDF</u>
             </label>
             <textarea id="letter" rows={8} maxLength={50_000} value={letter} onChange={(e) => setLetter(e.target.value)}
-              placeholder={"Paste your letter here, for example:\n1. Window B is too small, min 5 sq ft.\n2. Add a smoke detector in the bedroom."} />
+              placeholder={"Paste your correction list here, for example:\n1. Window B is too small, min 5 sq ft.\n2. Add a smoke detector in the bedroom."} />
             {letterFile.slot.state === "reading" && <p>Reading {letterFile.slot.name}…</p>}
             {letterFile.slot.state === "problem" && <p className="bad" role="alert">{letterFile.slot.message}</p>}
           </div>

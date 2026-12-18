@@ -15,8 +15,8 @@ export async function prepare({ reviewId }: PrepareMsg, env: Env): Promise<void>
     if (review.status === "preparing") {
       const mistakes = splitNumberedList(review.letter_text)
         ?? (await splitLetter(env.GEMINI_API_KEY, env.GEMINI_MODEL, review.letter_text));
-      const problem = !mistakes.length ? "We found no mistakes in this letter."
-        : mistakes.length > MAX_MISTAKES ? `This letter has ${mistakes.length} mistakes. The most we can check at once is ${MAX_MISTAKES}.`
+      const problem = !mistakes.length ? "We found no corrections in this list."
+        : mistakes.length > MAX_MISTAKES ? `This list has ${mistakes.length} corrections. The most we can check at once is ${MAX_MISTAKES}.`
         : null;
       if (problem) {
         await failReview(env, reviewId, problem);

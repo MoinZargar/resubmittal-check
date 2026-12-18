@@ -163,3 +163,17 @@ fieldset:disabled { opacity: .6; }
 .tag.queued { color: var(--soft); font-weight: 500; }
 .tag.failed { color: #b3261e; }
 .problem { position: fixed; z-index: 2; top: 58px; left: 50%; transform: translateX(-50%); background: #b3261e; color: #fff; padding: 8px 16px; border-radius: 5px; font-weight: 600; }
+
+/* Next correction list */
+.to-next { background: none; color: #fff; border-color: #ffffff80; padding: 5px 12px; white-space: nowrap; }
+.to-next:hover:not(:disabled) { background: #ffffff1f; border-color: #fff; }
+.to-next.ready { background: #fff; color: var(--blue); font-weight: 600; }
+.next { display: grid; gap: 14px; justify-items: start; }
+.next h2 { font-size: 24px; font-weight: 600; }
+.next textarea { width: 100%; height: max(340px, calc(100dvh - 380px)); padding: 18px 22px; font: inherit; color: inherit; background: var(--card); border: 1px solid #94a5b0; border-radius: 6px; resize: vertical; }
+.back { border: 0; background: none; color: var(--blue); padding: 2px 0; }
+.back:hover { text-decoration: underline; }
+.second { padding: 10px 20px; font-weight: 600; }
+.notice { background: #fff4dc; border: 1px solid #dfb964; border-radius: 5px; padding: 8px 14px; }
+.notice button { margin-left: 12px; padding: 2px 10px; }
+@media (max-width: 600px) { .progress progress { display: none; } .top { gap: 10px; padding: 0 12px; } }

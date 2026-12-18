@@ -1,10 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { DrawingPane, viewOf } from "./DrawingPane";
 import { clampScale, pageSizes, type PageSize, type View } from "./pdf";
+import { openItems } from "./openItems";
 import { ANSWERS, answerInfo, type Answer, type Decision, type Mistake, type Review } from "./review";
 
 const START: View = { page: 1, x: 0, y: 0, scale: 0.2 };
 type Side = "old" | "new";
+const TOO_MANY = "These drawings are very different, so we cannot list the extra changes.";
 
 function Tag({ mistake: { answer, status } }: { mistake: Mistake }) {
   if (!answer) return <span className={`tag ${status}`}>{status === "failed" ? "Couldn't check" : "Checking…"}</span>;
@@ -35,9 +37,10 @@ interface Props {
   footnote: string;
   onDecide: (key: string, decision: Decision | null) => void;
   onRetry?: (saveId: string) => void;
+  onNext: () => void;
 }
 
-export function ReviewScreen({ review, checking = false, decisions, problem, footnote, onDecide, onRetry }: Props) {
+export function ReviewScreen({ review, checking = false, decisions, problem, footnote, onDecide, onRetry, onNext }: Props) {
   const mistakes = useMemo(() => {
     // Keep the order of the letter while answers arrive, so the list does not jump. A failed check comes first.
     const rank = (m: Mistake) => (checking ? 0 : ANSWERS.findIndex((x) => x.key === m.answer));
@@ -165,7 +168,7 @@ export function ReviewScreen({ review, checking = false, decisions, problem, foo
         <span>Accept <kbd>A</kbd></span><small>{acceptMeans}</small>
       </button>
       <button className="reject" aria-pressed={decision === "rejected"} onClick={() => decide("rejected")}>
-        <span>Reject <kbd>R</kbd></span><small>Put in next letter</small>
+        <span>Reject <kbd>R</kbd></span><small>Add to next list</small>
       </button>
     </div>
   );
@@ -177,17 +180,20 @@ export function ReviewScreen({ review, checking = false, decisions, problem, foo
         <span className="project">{review.project}</span>
         <span className="progress">
           {checking
-            ? <><progress max={mistakes.length} value={checked} aria-label="Mistakes checked" /> {checked} of {mistakes.length} checked</>
+            ? <><progress max={mistakes.length} value={checked} aria-label="Corrections checked" /> {checked} of {mistakes.length} checked</>
             : <><progress max={total} value={decided} aria-label="Items decided" /> {decided} of {total} decided</>}
         </span>
+        <button className={`to-next${!checking && total > 0 && decided === total ? " ready" : ""}`} onClick={onNext}>
+          Next correction list <b>{openItems(review, decisions).count}</b>
+        </button>
       </header>
 
       {problem && <p className="problem" role="alert">{problem}</p>}
 
       <aside className="side">
         <div className="tabs">
-          <button aria-pressed={tab === "mistakes"} onClick={() => setTab("mistakes")}>Mistakes <b>{mistakes.length}</b></button>
-          <button aria-pressed={tab === "extra"} onClick={() => setTab("extra")}>Extra changes <b>{review.extra.length}</b></button>
+          <button aria-pressed={tab === "mistakes"} onClick={() => setTab("mistakes")}>Corrections <b>{mistakes.length}</b></button>
+          <button aria-pressed={tab === "extra"} onClick={() => setTab("extra")}>Extra changes <b>{review.tooManyChanges ? "" : review.extra.length}</b></button>
         </div>
         {tab === "mistakes" ? (
           <>
@@ -222,7 +228,7 @@ export function ReviewScreen({ review, checking = false, decisions, problem, foo
           </>
         ) : (
           <>
-            {!checking && review.extra.length > 0 && <p className="hint">The designer also changed these. They were not on your list.</p>}
+            {!checking && review.extra.length > 0 && <p className="hint">The applicant also changed these. They were not on your correction list.</p>}
             <ol className="list">
               {review.extra.map((x, i) => (
                 <li key={x.id}>
@@ -236,7 +242,7 @@ export function ReviewScreen({ review, checking = false, decisions, problem, foo
                   </button>
                 </li>
               ))}
-              {!review.extra.length && <li className="hint">{checking ? "We look for these after all your mistakes are checked." : "No other text changes found."}</li>}
+              {!review.extra.length && <li className="hint">{checking ? "We look for these after all your corrections are checked." : review.tooManyChanges ? TOO_MANY : "No other text changes found."}</li>}
             </ol>
           </>
         )}
@@ -264,8 +270,9 @@ export function ReviewScreen({ review, checking = false, decisions, problem, foo
         ) : (
           <section className="finding">
             <div className="said">
-              <h2>{extra?.title ?? (checking ? "Not ready yet" : "No extra changes")}</h2>
-              {extra && <p>{extra.detail} This was not on your list of mistakes.</p>}
+              <h2>{extra?.title ?? (checking ? "Not ready yet" : review.tooManyChanges ? "Too many changes to list" : "No extra changes")}</h2>
+              {extra && <p>{extra.detail} This was not on your correction list.</p>}
+              {!extra && !checking && review.tooManyChanges && <p>{TOO_MANY}</p>}
             </div>
             {extra && (
               <dl>

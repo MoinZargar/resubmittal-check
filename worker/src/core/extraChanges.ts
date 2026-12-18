@@ -35,6 +35,9 @@ const same = (a: TextItem, b: TextItem, reach: number) =>
   Math.abs((a.box[0] + a.box[2] - b.box[0] - b.box[2]) / 2) < reach &&
   Math.abs((a.box[1] + a.box[3] - b.box[1] - b.box[3]) / 2) < reach;
 
+/** A longer list does not help the officer. The drawings are probably not versions of each other. */
+export const TOO_MANY_CHANGES = 50;
+
 /** Text that changed between the drawings and does not belong to a mistake on the list. */
 export function findExtraChanges(oldDoc: Drawing, newDoc: Drawing, results: Result[]): ExtraChange[] {
   const changes: Change[] = [];

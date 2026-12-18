@@ -65,12 +65,12 @@ const call = async (method: string, path: string, body?: BodyInit) => {
 const texts = Object.fromEntries(await Promise.all((["old", "new"] as const).map(async (k) =>
   [k, JSON.stringify((await readPdf(new Uint8Array(readFileSync(`samples/${k}.pdf`)))).pages)])));
 const made: string[] = [];
-async function start(letter: string): Promise<string> {
+async function start(letter: string, newText = texts.new): Promise<string> {
   const id = (await call("POST", "", JSON.stringify({ letter }))).body.id as string;
   made.push(id);
   for (const k of ["old", "new"]) {
     await call("PUT", `/${id}/files/${k}`, "%PDF-1.7 test");
-    await call("PUT", `/${id}/text/${k}`, texts[k]);
+    await call("PUT", `/${id}/text/${k}`, k === "new" ? newText : texts[k]);
   }
   await call("POST", `/${id}/start`);
   return id;
@@ -135,6 +135,11 @@ try {
   await drain();
   r = (await call("GET", `/${lost}`)).body;
   ok("drawing text is gone: review failed with a message", r.status === "failed" && !!r.error, r.status);
+
+  const other = await start("1. Window B is too small, min 5 sq ft.", JSON.stringify([{ page: 1, width: 612, height: 792, items: Array.from({ length: 60 }, (_, i) => ({ text: `Other ${i}`, box: [10, i * 12, 60, i * 12 + 9] })) }]));
+  await drain();
+  r = (await call("GET", `/${other}`)).body;
+  ok("very different drawings: one message, no long list", r.status === "done" && r.tooManyChanges === true && r.extras.length === 0, [r.status, r.tooManyChanges, r.extras.length]);
 
   ok("daily limit", (await worker.fetch(new Request("http://local/api/reviews", { method: "POST", body: JSON.stringify({ letter: "1. a" }) }) as never, { ...env, DAILY_REVIEWS: "1" }, {} as never)).status === 429);
 } finally {

@@ -21,8 +21,8 @@ reviews.post("/", async (c) => {
   const body = await c.req.json().catch(() => null) as { project?: unknown; letter?: unknown } | null;
   const letter = typeof body?.letter === "string" ? body.letter.trim() : "";
   const project = typeof body?.project === "string" ? body.project.trim().slice(0, 200) : "";
-  if (!letter) return c.json({ error: "Add the list of mistakes." }, 400);
-  if (letter.length > MAX_LETTER) return c.json({ error: "This letter is too long." }, 400);
+  if (!letter) return c.json({ error: "Add your correction list." }, 400);
+  if (letter.length > MAX_LETTER) return c.json({ error: "This correction list is too long." }, 400);
   return withDb(c.env, (db) => tx(db, async () => {
     // One at a time, so requests sent together cannot pass the daily limit.
     await db.query("SELECT pg_advisory_xact_lock(hashtext('resubmittal.daily_limit'))");
@@ -91,14 +91,14 @@ reviews.get("/:id", async (c) => {
   const id = c.req.param("id");
   if (!UUID.test(id)) return c.json({ error: "This review does not exist." }, 404);
   return withDb(c.env, async (db) => {
-    const review = (await db.query("SELECT project, status, error, created_at FROM resubmittal.reviews WHERE id = $1", [id])).rows[0] as Row | undefined;
+    const review = (await db.query("SELECT project, status, error, created_at, too_many_changes FROM resubmittal.reviews WHERE id = $1", [id])).rows[0] as Row | undefined;
     if (!review) return c.json({ error: "This review does not exist." }, 404);
     const items = await db.query(
       `SELECT c.id, c.item_no, c.text, c.status, r.* FROM resubmittal.corrections c
        LEFT JOIN resubmittal.results r ON r.correction_id = c.id WHERE c.review_id = $1 ORDER BY c.item_no`, [id]);
     const extras = await db.query("SELECT * FROM resubmittal.extra_changes WHERE review_id = $1 ORDER BY item_no", [id]);
     return c.json({
-      id, project: review.project, status: review.status, error: review.error, createdAt: review.created_at,
+      id, project: review.project, status: review.status, error: review.error, createdAt: review.created_at, tooManyChanges: review.too_many_changes,
       mistakes: items.rows.map((r) => ({
         id: r.id, no: r.item_no, text: r.text, status: r.status,
         answer: r.answer, reason: r.reason, old: proof(r, "old"), new: proof(r, "new"), officer: r.officer ?? "waiting",
@@ -144,7 +144,7 @@ reviews.post("/:id/mistakes/:item/retry", async (c) => {
     if (rowCount) await db.query("UPDATE resubmittal.reviews SET status = 'checking' WHERE id = $1", [id]);
     return rowCount;
   }));
-  if (!found) return c.json({ error: "This mistake is not waiting for a retry." }, 409);
+  if (!found) return c.json({ error: "This correction is not waiting for a retry." }, 409);
   await c.env.CHECKS_Q.send({ correctionId: item });
   return c.json({ ok: true }, 202);
 });

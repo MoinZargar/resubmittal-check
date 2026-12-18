@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ApiProblem, getReview, retryMistake, saveDecision, type LiveReview as Live } from "./api";
 import type { Decision } from "./review";
+import { NextList } from "./NextList";
 import { ReviewScreen } from "./ReviewScreen";
 
 /** A real review. Its id is in the address, so a refresh opens it again. */
-export function LiveReview({ id }: { id: string }) {
+export function LiveReview({ id, next, go }: { id: string; next: boolean; go: (to: string) => void }) {
   const [live, setLive] = useState<Live | null>(null);
   const [gone, setGone] = useState("");
   const [problem, setProblem] = useState("");
@@ -63,13 +64,18 @@ export function LiveReview({ id }: { id: string }) {
   if (!live) return <Message title={problem || "Opening the review…"} />;
   if (live.status === "failed") return <Message title="This check could not finish" text={live.error ?? "Please start again."} />;
   if (live.status === "preparing") {
-    return <Message title="Reading your letter…" text="We are finding each mistake in it. You can leave this page open, or come back to this address later." busy />;
+    return <Message title="Reading your correction list…" text="We are finding each correction in it. You can leave this page open, or come back to this address later." busy />;
   }
   const decisions: Record<string, Decision> = {};
   for (const [key, d] of Object.entries({ ...live.decisions, ...mine })) if (d) decisions[key] = d;
+  const checking = live.status === "checking";
+  if (next) {
+    return <NextList review={live.review} decisions={decisions} checking={checking} problem={problem}
+      saveKey={`resubmittal-check:list:${id}`} onBack={() => go(`/r/${id}`)} />;
+  }
   return (
-    <ReviewScreen review={live.review} checking={live.status === "checking"} decisions={decisions} problem={problem}
-      onDecide={onDecide} onRetry={onRetry} footnote="The drawings are deleted after 7 days." />
+    <ReviewScreen review={live.review} checking={checking} decisions={decisions} problem={problem}
+      onNext={() => go(`/r/${id}/next`)} onDecide={onDecide} onRetry={onRetry} footnote="The drawings are deleted after 7 days." />
   );
 }
 

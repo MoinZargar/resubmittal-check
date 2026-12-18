@@ -1,6 +1,6 @@
 import type { Client } from "pg";
 import { checkMistake } from "../core/check";
-import { findExtraChanges } from "../core/extraChanges";
+import { findExtraChanges, TOO_MANY_CHANGES } from "../core/extraChanges";
 import type { Form, Proof, Result } from "../core/types";
 import { tx, withDb } from "../db";
 import type { CheckMsg, Env } from "../env";
@@ -96,7 +96,9 @@ async function finishReview(db: Client, env: Env, reviewId: string): Promise<voi
       old: r.old_box && { value: r.old_value, page: r.old_page, box: r.old_box },
       new: r.new_box && { value: r.new_value, page: r.new_page, box: r.new_box },
     }));
-    const extras = findExtraChanges(oldDoc, newDoc, results);
+    const found = findExtraChanges(oldDoc, newDoc, results);
+    const tooMany = found.length > TOO_MANY_CHANGES;
+    const extras = tooMany ? [] : found;
     const saved = await db.query("SELECT id, title, detail FROM resubmittal.extra_changes WHERE review_id = $1", [reviewId]);
     if (saved.rowCount) {
       // After a Retry, a change may now belong to a mistake. Remove it here and keep the officer's other decisions.
@@ -113,6 +115,6 @@ async function finishReview(db: Client, env: Env, reviewId: string): Promise<voi
         );
       }
     }
-    await db.query("UPDATE resubmittal.reviews SET status = 'done' WHERE id = $1", [reviewId]);
+    await db.query("UPDATE resubmittal.reviews SET status = 'done', too_many_changes = $2 WHERE id = $1", [reviewId, tooMany]);
   });
 }

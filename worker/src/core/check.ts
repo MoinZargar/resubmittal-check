@@ -42,10 +42,10 @@ const FIELD_NAME: Record<Condition["field"], string> = {
 function checkNumber(form: Form, sentence: string, oldDoc: Drawing, newDoc: Drawing): Result {
   const conditions = form.rule.conditions ?? [];
   if (!conditions.length || conditions.some((c) => c.min === undefined && c.max === undefined)) {
-    return unsure("The letter does not give a number to check against.");
+    return unsure("The correction does not give a number to check against.");
   }
   if (OPENING.test(sentence)) {
-    return unsure("The letter asks about the part that opens. The drawing text gives only the whole size.");
+    return unsure("The correction asks about the part that opens. The drawing text gives only the whole size.");
   }
   const rows = conditions.map((c) => ({
     c, was: readAll(oldDoc, form.target, c), now: readAll(newDoc, form.target, c),
@@ -80,16 +80,18 @@ function checkNumber(form: Form, sentence: string, oldDoc: Drawing, newDoc: Draw
     return { answer: "fixed", reason: `${sentenceCase(rows.map(tell).join("; "))}.${before}`, old, new: now };
   }
   const improved = good.some((r) => !r.was[0] || !passes(r.was[0], r.c));
+  // What is still wrong comes first. The applicant reads this too.
+  const fine = good.map((r) => `${FIELD_NAME[r.c.field]} ${r.now[0]!.shown}`).join(" and ");
   return {
     answer: improved ? "partly_fixed" : "not_fixed",
-    reason: `${sentenceCase((improved ? rows : bad).map(tell).join("; "))}.`,
+    reason: `${sentenceCase(bad.map(tell).join("; "))}.${improved ? ` ${sentenceCase(fine)} ${good.length > 1 ? "are" : "is"} fine.` : ""}`,
     old, new: now,
   };
 }
 
 function checkPresent(form: Form, oldDoc: Drawing, newDoc: Drawing): Result {
   const item = form.rule.item?.trim();
-  if (!item) return unsure("The letter does not say what must be added.");
+  if (!item) return unsure("The correction does not say what must be added.");
 
   const mark = parseMark(form.target);
   if (mark) {
