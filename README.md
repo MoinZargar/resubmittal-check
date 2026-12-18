@@ -15,75 +15,130 @@ Checks whether the corrections a city officer asked for were really made in the 
 
 ## What it does
 
-You give it the old drawing, the new drawing and the officer's correction list.
+You give it the old drawing, the new drawing and the correction list.
 
 For each correction it answers **Fixed**, **Partly fixed**, **Not fixed** or **Not sure**. It shows the old value, the new value and the place in both drawings. It also lists changes nobody asked for.
 
 The officer accepts or rejects each item and downloads the next correction list. The officer always makes the final decision.
 
-## How it decides
+## Architecture
 
-The AI model never decides the answer.
+```mermaid
+flowchart LR
+    B["<b>Officer's browser</b><br/>1. Old drawing<br/>2. New drawing<br/>3. Correction list<br/>Reads the text of both PDFs"]
+    A["<b>API (Worker)</b><br/>1. Save the review in the database<br/>2. Save PDFs and text in KV<br/>3. Send a queue message"]
+    KV[("<b>KV storage</b><br/>PDFs and text JSON<br/>kept 7 days")]
+    PQ["<b>Prepare queue</b><br/>{ reviewId }"]
+    P["<b>Prepare job (Worker)</b><br/>1. Split the list into corrections<br/>2. Save them in the database<br/>3. Send one message for each"]
+    CQ["<b>Check queue</b><br/>{ correctionId }"]
+    C["<b>Check job (Worker)</b><br/>1. Hash the sentence, look in the cache<br/>2. Not there: Gemini turns it into a form<br/>3. Code finds the value in both drawings<br/>4. Code compares it with the limit<br/>5. Unclear: answer Not sure<br/>6. Save the result"]
+    DB[("<b>PostgreSQL</b><br/>reviews, corrections,<br/>results, LLM cache")]
+    D1["<b>Prepare DLQ</b><br/>Review marked as failed"]
+    D2["<b>Check DLQ</b><br/>Correction shown as<br/>Couldn't check"]
 
-1. The model turns one sentence into a small form. "Window B must be at least 3'-0" wide" becomes: window B, width, at least 36 inches.
-2. Code removes any number that is not written in the officer's sentence.
-3. Code finds window B in both drawings, reads its width and compares it.
-4. If anything is unclear, the answer is Not sure, with the reason.
+    B -->|upload| A
+    A -->|"results, asked for every 2 s"| B
+    A --> KV
+    A --> DB
+    A --> PQ --> P --> CQ --> C
+    P --> DB
+    KV --> C
+    C --> DB
+    PQ -.->|"4 tries failed"| D1
+    CQ -.->|"4 tries failed"| D2
+```
 
-Wrongly saying "Fixed" is the worst mistake, because a real problem could be missed. So the code prefers Not sure to a guess.
+**Why it is built this way**
 
-## Scores
+- **The model never decides the answer.** It only turns a sentence into a small form: window B, width, at least 36 inches. Code removes any number that is not in the officer's sentence, then finds and compares the values.
+- **Not sure instead of a guess.** Wrongly saying "Fixed" is the worst mistake, because a real problem could be missed.
+- **The browser reads the PDFs.** A free Worker has too little processor time for it.
+- **One job for each correction.** If one fails, the others still finish.
+- **Jobs are safe to run twice.** A repeated message does not make a second result.
+- **The same sentence is paid for once.** Its form is saved under a SHA-256 hash of the sentence, the prompt version and the model name.
 
-Test: 24 reviews made from 12 public house plans (LA County, Sacramento and Santa Ana), with 262 corrections. A script changes the real PDFs, so the right answers are known.
+## Tech stack
 
-| | First run | After reading more drawing formats |
+| Part | Used |
+|---|---|
+| Language | TypeScript |
+| Frontend | React, Vite, pdf.js |
+| API | Hono on Cloudflare Workers |
+| Background jobs | Cloudflare Queues with dead letter queues |
+| File storage | Cloudflare KV |
+| Database | PostgreSQL, reached through Cloudflare Hyperdrive |
+| AI model | Gemini (`gemini-3.5-flash-lite`) |
+| Tests | Vitest |
+| Test drawings | Python with PyMuPDF |
+| Local database | Docker |
+
+## Test result
+
+24 reviews made from 12 public house plans (LA County, Sacramento and Santa Ana), with 262 corrections:
+
+| | |
+|---|---|
+| Correct | **254 of 262 (97%)** |
+| Said Fixed when it was not | **0** |
+| Said Not sure when an answer was possible | 8 |
+
+A script changed the real PDFs, so the right answers are known. We wrote the corrections ourselves, and 6 of the 12 houses were also used while improving the code. Cities with other drawing styles may score lower. Every answer is in [`samples/scores/reviews-final.json`](samples/scores/reviews-final.json).
+
+## Install and run
+
+You need Node 22 or newer, Docker, and a [Gemini API key](https://aistudio.google.com/apikey).
+
+Docker runs the PostgreSQL database. The app itself runs with Node, where Cloudflare's `wrangler` copies the queues and KV on your computer. You do not need a Cloudflare account for this.
+
+```bash
+# 1. Install
+npm ci
+
+# 2. Start PostgreSQL in Docker and make the tables
+npm run db:up
+npm run db:migrate
+
+# 3. Add your key (see Secrets below)
+echo "GEMINI_API_KEY=your-key" > worker/.dev.vars
+
+# 4. Build the pages and start
+npm -w web run build
+npm run dev:api
+```
+
+Open http://localhost:8787.
+
+To stop the database, run `docker compose down`. Add `-v` to delete its data too.
+
+### Checks
+
+```bash
+npm test
+npm run typecheck
+npm run jobs:check   # retries, duplicates and limits, with a fake model
+```
+
+## Secrets
+
+Git ignores `.env` and `.dev.vars`. Never commit a key.
+
+| Secret | On your computer | On Cloudflare |
 |---|---|---|
-| Correct | 120 (46%) | 254 (97%) |
-| Said Fixed when it was not | 0 | 0 |
-| Any other wrong answer | 0 | 0 |
-| Said Not sure when an answer was possible | 142 | 8 |
+| Gemini key | `GEMINI_API_KEY` in `worker/.dev.vars` | In `worker/`: `npx wrangler secret put GEMINI_API_KEY` |
+| Gemini key for the scoring scripts | `GEMINI_API_KEY` in `.env` in the main folder | Not used |
+| Database address and password | Not needed. The Docker database uses a test login | Inside Hyperdrive: `npx wrangler hyperdrive create <name> --connection-string="<address>"` |
 
-Six houses were used while improving the code. The other six were scored only at the end: 124 of 130 (95%).
+`worker/wrangler.toml` holds only ids and settings. To deploy your own copy, make your own KV namespace, queues and Hyperdrive, and put their ids there.
 
-How to read these numbers:
+## Limits
 
-- "Not sure" is the right answer for 72 of the 262 corrections. Of the 190 that need a real answer, 182 were right.
-- We wrote the corrections and made the changes ourselves. They are not real city letters.
-- All 12 houses come from the same 3 cities, and we had seen how all of them write their tables. Another city may score lower.
-
-An earlier, smaller test compared this method with a model that reads both PDFs and answers alone. It had 30 corrections on one house, one run each, and the two methods used different Gemini models.
-
-| | Correct | Said Fixed when it was not |
-|---|---|---|
-| This method | 27 of 30 | 0 |
-| Model alone | 27 of 30 | 2 |
-
-All results are in [`samples/scores`](samples/scores).
-
-## What it cannot do yet
-
-- It reads text, not drawn lines. It cannot measure a wall, and it often cannot tell which door is the front door unless the plan says so in words.
+- It reads text, not drawn lines. It cannot measure a wall, and it may not know which door is the front door.
 - It cannot read scanned drawings.
 - It does not know the building code. It checks only what the officer wrote.
-- There is no login. Anyone with a review's link can open it. Uploaded files are deleted after 7 days.
+- There is no login. Anyone with a review's link can open it.
 - The live site accepts 10 reviews a day, to stay inside the free plan.
 
-## How it is built
-
-```
-Browser            reads the PDF text, uploads the PDF and the text
-  -> Worker API    saves files in KV and the review in PostgreSQL
-  -> prepare queue splits the correction list into single corrections
-  -> checks queue  one job per correction: model makes the form, code checks it
-  -> PostgreSQL    one result per correction, shown on the review screen
-```
-
-- The browser reads the PDF because a free Worker has too little processor time.
-- A failed job is tried again. If it keeps failing, it goes to a dead letter queue and the screen says so.
-- The same job can arrive twice without making a second result.
-- The model's form for a sentence is saved, so the same sentence is not paid for twice.
-
-TypeScript, React, Vite, pdf.js, Hono, Cloudflare Workers, Queues, KV and Hyperdrive, PostgreSQL, Gemini.
+## Folders
 
 | Folder | What is in it |
 |---|---|
@@ -91,34 +146,9 @@ TypeScript, React, Vite, pdf.js, Hono, Cloudflare Workers, Queues, KV and Hyperd
 | `worker/src/core` | Finding, reading and comparing values |
 | `worker/src/routes`, `worker/src/jobs` | API and queue jobs |
 | `db/migrations` | Tables |
-| `samples` | Sample drawings, right answers, test makers and scores |
+| `samples` | Sample drawings, right answers and scores |
 | `scripts` | Scoring and checks |
 | `pages` | Serves the pages.dev address |
-
-## Run it on your computer
-
-You need Node 22 or newer, Docker and a Gemini API key.
-
-```bash
-npm ci
-npm run db:up
-npm run db:migrate
-echo "GEMINI_API_KEY=your-key" > worker/.dev.vars
-npm -w web run build
-npm run dev:api
-```
-
-Open http://localhost:8787. Nothing on your computer touches the live database.
-
-Checks:
-
-```bash
-npm test
-npm run typecheck
-npm run jobs:check   # queue retries, duplicates and limits, with a fake model
-```
-
-The 24-review test needs the public plans, which are not in this repository because we do not own them. `samples/make_reviews.py` lists the files it expects.
 
 ## About the drawings
 
