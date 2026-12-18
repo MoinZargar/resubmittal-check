@@ -1,5 +1,6 @@
 import { findLengths, findSize, plainQuotes, showLength } from "./lengths";
 import type { PageText, TextItem } from "./readPdf";
+import { placeName, type Kind } from "./subject";
 import type { Drawing, Field, Place, Reading } from "./types";
 
 const midX = (i: TextItem) => (i.box[0] + i.box[2]) / 2;
@@ -21,51 +22,102 @@ export interface ScheduleRow {
   page: number;
   mark: TextItem;
   /** Column names, including columns that are empty in this row. */
-  columns: string[];
+  heads: { name: string; item: TextItem }[];
   cells: Map<string, TextItem[]>;
 }
 
-/** Split "Window B" into a table name and a mark. */
-export function parseMark(target: string): { kind: "WINDOW" | "DOOR"; mark: string } | null {
-  const m = /^(window|door)\s+(?:type\s+|mark\s+)?([a-z]?\d{1,3}|[a-z])$/i.exec(target.trim());
-  return m ? { kind: m[1]!.toUpperCase() as "WINDOW" | "DOOR", mark: m[2]!.toUpperCase() } : null;
+const overlapX = (a: TextItem, b: TextItem) => Math.min(a.box[2], b.box[2]) - Math.max(a.box[0], b.box[0]);
+const height = (i: TextItem) => i.box[3] - i.box[1];
+
+interface Table {
+  headMark: TextItem;
+  heads: { name: string; item: TextItem }[];
+  marks: TextItem[];
 }
 
-export function findScheduleRows(doc: Drawing, kind: "WINDOW" | "DOOR", mark: string): ScheduleRow[] {
+/** Find the table under a title such as "DOOR SCHEDULE". Its first column is called MARK, or WINDOW or DOOR. */
+function findTable(page: PageText, title: TextItem, kind: Kind): Table | null {
+  const isHead = (i: TextItem) => {
+    if (clean(i.text) === "MARK") return true;
+    if (!/^(WINDOW|DOOR)$/.test(clean(i.text))) return false;
+    // "DOOR TYPE" can be two pieces of text. Then DOOR is not the name of the first column.
+    return !page.items.some((j) => j !== i && Math.abs(midY(i) - midY(j)) < 3 && j.box[0] >= i.box[2] - 1 && j.box[0] - i.box[2] < height(i) * 1.2);
+  };
+  const starts = page.items.filter((i) => isHead(i) && i.box[1] > title.box[1] && i.box[1] - title.box[3] < 60);
+  const headMark = starts
+    .filter((i) => midX(i) <= midX(title) && (clean(i.text) === "MARK" || clean(i.text) === kind))
+    .sort((a, b) => midX(b) - midX(a))[0];
+  if (!headMark) return null;
+  const line = height(headMark);
+
+  // Names in the first column, one under the other.
+  const marks: TextItem[] = [];
+  let bottom = headMark.box[3];
+  const column = page.items
+    .filter((i) => /^([A-Z]|[A-Z]?\d{1,3})$/.test(clean(i.text)) && Math.abs(midX(i) - midX(headMark)) < line * 2 && i.box[1] > headMark.box[3] - 2)
+    .sort((a, b) => midY(a) - midY(b));
+  for (const i of column) {
+    if (i.box[1] - bottom > line * 5) break;
+    marks.push(i);
+    bottom = i.box[3];
+  }
+  if (!marks.length) return null;
+
+  // Column names can use two lines: HEAD above HEIGHT is the column "HEAD HEIGHT".
+  const end = Math.min(Infinity, ...starts.filter((i) => i.box[0] > headMark.box[2] && midX(i) > midX(title)).map((i) => i.box[0] - 1));
+  const band = page.items
+    .filter((i) => midY(i) > title.box[3] && midY(i) < marks[0]!.box[1] && midX(i) < end && i.box[0] >= headMark.box[0] - 1 && height(i) < line * 2)
+    .sort((a, b) => a.box[0] - b.box[0]);
+  const near: TextItem[] = [];
+  let right = headMark.box[2];
+  for (const i of band) {
+    if (i.box[0] - right > line * 25) break;
+    near.push(i);
+    right = Math.max(right, i.box[2]);
+  }
+  const heads = near
+    .filter((i) => !near.some((j) => j !== i && midY(j) > midY(i) + line * 0.5 && overlapX(i, j) > 0))
+    .map((item) => {
+      const above = near.filter((j) => j !== item && midY(j) < midY(item) - line * 0.5 && overlapX(item, j) > 0).sort((a, b) => midY(a) - midY(b));
+      return { name: [...above, item].map((i) => clean(i.text)).join(" "), item };
+    });
+  return heads.length ? { headMark, heads, marks } : null;
+}
+
+/** Rows of every window or door table, or only the row with this mark. */
+export function findScheduleRows(doc: Drawing, kind: Kind, mark?: string): ScheduleRow[] {
   const rows: ScheduleRow[] = [];
   for (const page of doc) {
     for (const title of page.items.filter((i) => clean(i.text) === `${kind} SCHEDULE`)) {
-      const headMark = page.items
-        .filter((i) => clean(i.text) === "MARK" && i.box[1] > title.box[1] && i.box[1] - title.box[3] < 60)
-        .sort((a, b) => Math.abs(midX(a) - midX(title)) - Math.abs(midX(b) - midX(title)))[0];
-      if (!headMark) continue;
-      const span = Math.abs(midX(title) - midX(headMark));
-      const heads = page.items
-        .filter((i) => Math.abs(midY(i) - midY(headMark)) < 5 && Math.abs(midX(i) - midX(title)) <= span * 1.3)
-        .sort((a, b) => midX(a) - midX(b));
-      const columnOf = (i: TextItem) =>
-        heads.reduce((best, h) => (Math.abs(midX(h) - midX(i)) < Math.abs(midX(best) - midX(i)) ? h : best));
-      const lineHeight = headMark.box[3] - headMark.box[1];
-      const found = page.items.find(
-        (i) =>
-          clean(i.text) === mark &&
-          columnOf(i) === headMark &&
-          Math.abs(midX(i) - midX(headMark)) < lineHeight * 2 &&
-          i.box[1] > headMark.box[3] - 2 &&
-          i.box[1] - headMark.box[3] < 600,
-      );
-      if (!found) continue;
-      const cells = new Map<string, TextItem[]>();
-      for (const i of page.items) {
-        if (i === found || Math.abs(midY(i) - midY(found)) > lineHeight * 0.6) continue;
-        if (Math.abs(midX(i) - midX(title)) > span * 1.4) continue;
-        const name = clean(columnOf(i).text);
-        cells.set(name, [...(cells.get(name) ?? []), i]);
+      const table = findTable(page, title, kind);
+      if (!table) continue;
+      const { headMark, heads, marks } = table;
+      const line = height(headMark);
+      const last = heads.reduce((a, b) => (b.item.box[2] > a.item.box[2] ? b : a)).item;
+      for (const found of marks) {
+        if (mark !== undefined && clean(found.text) !== mark) continue;
+        const cells = new Map<string, TextItem[]>();
+        for (const i of page.items) {
+          const away = Math.abs(midY(i) - midY(found));
+          if (marks.includes(i) || away > line * 0.6 || marks.some((m) => Math.abs(midY(i) - midY(m)) < away)) continue;
+          if (midX(i) < headMark.box[0] || midX(i) > last.box[2] + line * 6) continue;
+          const home = heads.reduce((best, h) => (Math.abs(midX(h.item) - midX(i)) < Math.abs(midX(best.item) - midX(i)) ? h : best));
+          cells.set(home.name, [...(cells.get(home.name) ?? []), i]);
+        }
+        for (const list of cells.values()) list.sort((a, b) => a.box[0] - b.box[0]);
+        rows.push({ page: page.page, mark: found, heads, cells });
       }
-      rows.push({ page: page.page, mark: found, columns: heads.map((h) => clean(h.text)), cells });
     }
   }
   return rows;
+}
+
+/** Rows whose LOCATION column says exactly this place, such as "KITCHEN WINDOW" or "LIVING/BEDROOM WINDOW". */
+export function findRowsByPlace(doc: Drawing, kind: Kind, where: string): ScheduleRow[] {
+  return findScheduleRows(doc, kind).filter((row) => {
+    const text = clean(row.cells.get("LOCATION")?.map((i) => i.text).join(" ") ?? "");
+    return text.replace(/\b(WINDOW|DOOR)S?\b/g, " ").split("/").some((part) => placeName(part) === where);
+  });
 }
 
 /** Which window or door does this piece of text belong to? For example "Door 4". */
@@ -83,25 +135,92 @@ export function nameInSchedule(doc: Drawing, place: Place): string | null {
   return null;
 }
 
+/** The one length in a cell. Anything else in the cell makes it unclear. */
+function onlyLength(cell: TextItem[] | undefined): number | null {
+  const text = plainQuotes(cell?.map((i) => i.text).join(" ") ?? "").trim();
+  const found = findLengths(text);
+  return found.length === 1 && found[0]!.start === 0 && found[0]!.end === text.length ? found[0]!.inches : null;
+}
+
 export function readSchedule(row: ScheduleRow, field: Field): Reading | null {
-  const cell = [...row.cells].find(([name]) => /^(DIMENSIONS?|SIZE)$/.test(name))?.[1];
-  const size = cell && findSize(cell.map((i) => i.text).join(" "));
-  if (!cell || !size) return null;
-  const place: Place = { page: row.page, box: around(cell) };
+  const named = (what: RegExp) => {
+    const heads = row.heads.filter((h) => what.test(h.name));
+    return heads.length === 1 ? row.cells.get(heads[0]!.name) : undefined;
+  };
+  const cell = named(/^(DIMENSIONS?|((WINDOW|DOOR) )?SIZE)$/);
+  // Some tables have one column for the width and one for the height. HEAD HEIGHT is something else.
+  const wide = named(/^((WINDOW|DOOR) )?(SIZE )?WIDTH$/);
+  const high = named(/^((WINDOW|DOOR) )?(SIZE )?HEIGHT$/);
+  const size = (cell && findSize(cell.map((i) => i.text).join(" "))) ?? [onlyLength(wide), onlyLength(high)];
+  const place = (items: TextItem[]): Place => ({ page: row.page, box: around(items) });
+  const both = cell ?? [...(wide ?? []), ...(high ?? [])];
   if (field === "area") {
+    if (size[0] === null || size[1] === null) return null;
     const value = (size[0] * size[1]) / 144;
-    return { ...place, value, shown: `${Math.round(value * 100) / 100} sq ft` };
+    return { ...place(both), value, shown: `${Math.round(value * 100) / 100} sq ft` };
   }
   if (field !== "width" && field !== "height") return null;
   const value = field === "width" ? size[0] : size[1];
-  return { ...place, value, shown: showLength(value) };
+  if (value === null) return null;
+  return { ...place(cell ?? (field === "width" ? wide : high)!), value, shown: showLength(value) };
+}
+
+// ---------- Sizes written as codes on the plan ----------
+
+/** 3068 is 3'-0" wide and 6'-8" high. Words after it must be known, so "2036 North Broadway" is not a size. */
+const CODE = /^(\d)(\d)(\d)(\d)((?:\s+(?:SH|DH|SC|HC|BP|BF|SL|SLDR|SLIDER|SLIDING|FIXED|FIX|FX|DBL|SINGL|SINGLE|DOUBLE|CSMNT|CSMT|CASEMENT|AWN|AWNING|BARN|PKT|POCKET|HUNG|FRENCH|GL)\.?)*)$/;
+
+/**
+ * A code does not say which room it belongs to. Use it only if one room's name is clearly the closest.
+ * The front door is the door clearly closest to the porch.
+ */
+export function readCodes(doc: Drawing, kind: Kind, where: string, field: Field): Reading[] {
+  const out: Reading[] = [];
+  for (const page of doc) {
+    const codes = page.items.flatMap((item) => {
+      const m = CODE.exec(clean(item.text));
+      if (!m) return [];
+      const wide = Number(m[1]) * 12 + Number(m[2]);
+      const high = Number(m[3]) * 12 + Number(m[4]);
+      if (wide < 12 || high < 12) return [];
+      return [{ item, wide, high, kind: high >= 78 ? "DOOR" : "WINDOW" }];
+    });
+    if (codes.length < 4) continue;
+    const labels = findRoomLabels(page);
+    const far = (a: TextItem, b: TextItem) => Math.hypot(midX(a) - midX(b), midY(a) - midY(b));
+    let hits: typeof codes = [];
+    if (kind === "DOOR" && where === "FRONT") {
+      const porch = labels.filter((l) => placeName(l.text) === "PORCH");
+      if (porch.length !== 1) continue;
+      const doors = codes.filter((c) => c.kind === "DOOR").sort((a, b) => far(a.item, porch[0]!) - far(b.item, porch[0]!));
+      if (doors[0] && (!doors[1] || far(doors[0].item, porch[0]!) * 2 < far(doors[1].item, porch[0]!))) hits = [doors[0]];
+    } else if (kind === "WINDOW") {
+      const mine = labels.filter((l) => placeName(l.text) === where);
+      if (mine.length !== 1) continue;
+      const others = labels.filter((l) => l !== mine[0]);
+      if (!others.length) continue;
+      const near = codes.filter((c) => c.kind === "WINDOW").map((c) => ({ c, here: far(c.item, mine[0]!), next: Math.min(...others.map((l) => far(c.item, l))) }));
+      // One window that could belong to this room or the next one makes the answer unclear.
+      if (near.some((n) => n.here < n.next * 1.2 && n.here * 1.2 >= n.next)) continue;
+      hits = near.filter((n) => n.here * 1.2 < n.next).map((n) => n.c);
+    }
+    for (const h of hits) {
+      const place = { page: page.page, box: h.item.box };
+      if (field === "area") out.push({ ...place, value: (h.wide * h.high) / 144, shown: `${Math.round((h.wide * h.high) / 1.44) / 100} sq ft` });
+      else if (field === "width" || field === "height") {
+        const value = field === "width" ? h.wide : h.high;
+        out.push({ ...place, value, shown: showLength(value) });
+      }
+    }
+  }
+  return out;
 }
 
 // ---------- Rooms ----------
 
-const ROOM = /^(MASTER |PRIMARY )?(BED|BATH|LIVING|DINING|LAUNDRY|POWDER|FAMILY)(ROOM| ROOM)?( \d)?$|^(KITCHEN|HALL|HALLWAY|GARAGE|OFFICE|DEN)$/;
-const roomName = (s: string) => clean(s).replace(/\s*ROOM\b/, "").replace(/^HALLWAY$/, "HALL");
-export const isRoom = (s: string) => ROOM.test(clean(s));
+const ROOM = /^((MASTER|PRIMARY) )?(BED|BATH|LIVING|DINING|LAUNDRY|POWDER|FAMILY)( \d)?$|^(KITCHEN|HALL|GARAGE|OFFICE|DEN|PORCH)$/;
+const roomName = (s: string) => placeName(clean(s));
+export const isRoom = (s: string) => ROOM.test(roomName(s));
 
 export function findRoomLabels(page: PageText): TextItem[] {
   return page.items.filter((i) => isRoom(i.text));
@@ -115,15 +234,26 @@ function underLabel(page: PageText, label: TextItem): TextItem[] {
   );
 }
 
+/** The length that belongs to the word CEILING or CLG, as in 8'-1" CLG. or CEILING HEIGHT 8'-0". */
+function ceilingHeight(text: string): number | null {
+  const plain = clean(text);
+  const word = /\b(CEILING|CLG)\b\.?/.exec(plain);
+  if (!word) return null;
+  const all = findLengths(plain);
+  const before = all.find((l) => l.end <= word.index && /^\s*(HIGH|HT\.?)?\s*$/.test(plain.slice(l.end, word.index)));
+  const after = all.find((l) => l.start > word.index && /^\s*(HEIGHT|HT\.?|HGT\.?)?\s*[:=@-]?\s*$/.test(plain.slice(word.index + word[0].length, l.start)));
+  return (before ?? after)?.inches ?? null;
+}
+
 export function readRoom(doc: Drawing, room: string, field: Field): Reading[] {
   const out: Reading[] = [];
   for (const page of doc) {
-    for (const label of findRoomLabels(page).filter((l) => roomName(l.text) === roomName(room))) {
+    for (const label of page.items.filter((l) => roomName(l.text) === roomName(room))) {
       for (const i of underLabel(page, label)) {
         const place = { page: page.page, box: i.box };
-        if (field === "ceiling_height" && /CEILING/i.test(i.text)) {
-          const value = findLengths(i.text)[0]?.inches;
-          if (value !== undefined) out.push({ ...place, value, shown: showLength(value) });
+        if (field === "ceiling_height") {
+          const value = ceilingHeight(i.text);
+          if (value !== null) out.push({ ...place, value, shown: showLength(value) });
         }
         const size = findSize(i.text);
         if (!size) continue;

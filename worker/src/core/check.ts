@@ -1,5 +1,6 @@
-import { findScheduleRows, findSymbolInRoom, isRoom, parseMark, readNote, readRoom, readSchedule } from "./find";
+import { findRowsByPlace, findScheduleRows, findSymbolInRoom, isRoom, readCodes, readNote, readRoom, readSchedule, type ScheduleRow } from "./find";
 import { showLength } from "./lengths";
+import { findSubject, type Subject } from "./subject";
 import type { Condition, Drawing, Form, Place, Proof, Reading, Result } from "./types";
 
 const unsure = (reason: string, old: Proof | null = null, now: Proof | null = null): Result => ({
@@ -9,14 +10,24 @@ const unsure = (reason: string, old: Proof | null = null, now: Proof | null = nu
 /** Escape rules are about the part that opens, not the whole window. */
 const OPENING = /\b(egress|escape|rescue|openable|operable|clear(?:\s+\w+)?\s+opening|net\s+clear)\b/i;
 
-function readAll(doc: Drawing, target: string, c: Condition): Reading[] {
-  const mark = parseMark(target);
-  if (mark) {
-    return findScheduleRows(doc, mark.kind, mark.mark)
-      .map((r) => readSchedule(r, c.field))
-      .filter((r) => r !== null);
+/** These sentences are about a part of the window or door, or a distance. The size in a table does not answer them. */
+const NOT_ITS_SIZE = /\b(sill|above|below|from|between|header|head|threshold|landing|clear|clearance|swing|hardware|handle|trim|frame)\b/i;
+
+function findRows(doc: Drawing, subject: Subject): ScheduleRow[] {
+  if (subject.type === "mark") return findScheduleRows(doc, subject.kind, subject.mark);
+  return subject.type === "opening" ? findRowsByPlace(doc, subject.kind, subject.where) : [];
+}
+
+function readAll(doc: Drawing, subject: Subject, c: Condition): Reading[] {
+  if (subject.type === "mark" || subject.type === "opening") {
+    const rows = findRows(doc, subject);
+    const values = rows.map((r) => readSchedule(r, c.field)).filter((r) => r !== null);
+    // Every row must be readable. One unread row could be the wrong one.
+    if (rows.length) return values.length === rows.length || subject.type === "mark" ? values : [];
+    return subject.type === "opening" ? readCodes(doc, subject.kind, subject.where, c.field) : [];
   }
-  return isRoom(target) ? readRoom(doc, target, c.field) : readNote(doc, target, c.field);
+  if (subject.type === "unclear") return [];
+  return isRoom(subject.name) || c.field === "ceiling_height" ? readRoom(doc, subject.name, c.field) : readNote(doc, subject.name, c.field);
 }
 
 const limit = (n: number, c: Condition) => (c.unit === "ft" ? n * 12 : n);
@@ -47,9 +58,16 @@ function checkNumber(form: Form, sentence: string, oldDoc: Drawing, newDoc: Draw
   if (OPENING.test(sentence)) {
     return unsure("The correction asks about the part that opens. The drawing text gives only the whole size.");
   }
-  const rows = conditions.map((c) => ({
-    c, was: readAll(oldDoc, form.target, c), now: readAll(newDoc, form.target, c),
-  }));
+  const subject = findSubject(form.target, sentence, conditions.some((c) => c.field === "ceiling_height" || c.field === "headroom"));
+  if (subject.type === "unclear") return unsure(subject.reason);
+  const opening = subject.type === "mark" || subject.type === "opening";
+  if (opening && NOT_ITS_SIZE.test(sentence)) {
+    return unsure("The correction is about more than the width, height or area written in the drawing. Please check it by hand.");
+  }
+  const rows = conditions
+    // A window has no length. The LLM sometimes says length for "3'-0\" high".
+    .map((c) => (opening && c.field === "length" && /\b(high|height|tall)\b/i.test(sentence) ? { ...c, field: "height" as const } : c))
+    .map((c) => ({ c, was: readAll(oldDoc, subject, c), now: readAll(newDoc, subject, c) }));
   const several = rows.length > 1;
   const proof = (side: "was" | "now"): Proof | null => {
     const first = rows.map((r) => r[side][0]).find(Boolean);
@@ -58,7 +76,13 @@ function checkNumber(form: Form, sentence: string, oldDoc: Drawing, newDoc: Draw
       .filter((r) => r[side][0])
       .map((r) => (several ? `${FIELD_NAME[r.c.field]} ${r[side][0]!.shown}` : r[side][0]!.shown))
       .join(", ");
-    return { page: first.page, box: first.box, value };
+    // Width and height can be in two cells next to each other. Mark both.
+    const boxes = rows.map((r) => r[side][0]).filter((r) => r?.page === first.page && Math.abs(r.box[1] - first.box[1]) < 10).map((r) => r!.box);
+    const box: Place["box"] = [
+      Math.min(...boxes.map((b) => b[0])), Math.min(...boxes.map((b) => b[1])),
+      Math.max(...boxes.map((b) => b[2])), Math.max(...boxes.map((b) => b[3])),
+    ];
+    return { page: first.page, box, value };
   };
   const old = proof("was");
   const now = proof("now");
@@ -89,31 +113,49 @@ function checkNumber(form: Form, sentence: string, oldDoc: Drawing, newDoc: Draw
   };
 }
 
-function checkPresent(form: Form, oldDoc: Drawing, newDoc: Drawing): Result {
+/** Does the table say yes for this row? Either its own column says Y, or REMARKS says TEMPERED. */
+function readYesNo(doc: Drawing, subject: Subject, item: string): { yes: boolean | null; text: string; proof: Proof } | null {
+  const rows = findRows(doc, subject);
+  if (rows.length !== 1) return null;
+  const row = rows[0]!;
+  const proofOf = (text: string, at: { box: Place["box"] }) => ({ page: row.page, box: at.box, value: text || "blank" });
+
+  const own = row.heads.find((h) => h.name.length > 3 && item.toUpperCase().startsWith(h.name.slice(0, 6)));
+  if (own) {
+    // Only text right under the column's name. Long notes in the next column can reach over.
+    const cell = (row.cells.get(own.name) ?? []).filter((i) => i.box[0] < own.item.box[2] && i.box[2] > own.item.box[0]);
+    const text = cell.map((i) => i.text.trim()).join(" ");
+    const yes = /^(Y|YES|X)$/i.test(text) ? true : /^(N|NO|-)?$/i.test(text) ? false : null;
+    return { yes, text, proof: proofOf(text, cell[0] ?? row.mark) };
+  }
+
+  const tempered = /\b(TEMPERED|TEMP\.?|SAFETY GLA(SS|ZING))(?=\W|$)/i;
+  if (!/temper|safety gla/i.test(item)) return null;
+  const said = (r: ScheduleRow) => r.heads.filter((h) => /^(REMARKS?|NOTES?|COMMENTS?)$/.test(h.name)).flatMap((h) => r.cells.get(h.name) ?? []);
+  const cell = said(row);
+  const text = cell.map((i) => i.text.trim()).join(" ");
+  // A blank cell means no only if these tables really use this column for tempered glass.
+  const used = (["WINDOW", "DOOR"] as const).some((k) => findScheduleRows(doc, k).some((r) => said(r).some((i) => tempered.test(i.text))));
+  const yes = tempered.test(text) ? (/\b(NOT|NON|NO|UN)\b/i.test(text) ? null : true) : !text && used ? false : null;
+  return { yes, text, proof: proofOf(text, cell[0] ?? row.mark) };
+}
+
+function checkPresent(form: Form, sentence: string, oldDoc: Drawing, newDoc: Drawing): Result {
   const item = form.rule.item?.trim();
   if (!item) return unsure("The correction does not say what must be added.");
 
-  const mark = parseMark(form.target);
-  if (mark) {
-    const read = (doc: Drawing) => {
-      const rows = findScheduleRows(doc, mark.kind, mark.mark);
-      if (rows.length !== 1) return null;
-      const column = rows[0]!.columns.find((c) => c.length > 3 && item.toUpperCase().startsWith(c.slice(0, 6)));
-      if (!column) return null;
-      const cell = rows[0]!.cells.get(column);
-      const text = cell?.map((i) => i.text.trim()).join(" ") ?? "";
-      const at = cell?.[0] ?? rows[0]!.mark;
-      return { text, proof: { page: rows[0]!.page, box: at.box, value: text || "blank" } as Proof };
-    };
-    const was = read(oldDoc);
-    const now = read(newDoc);
+  const subject = findSubject(form.target, sentence, !/temper|glaz|glass/i.test(item));
+  if (subject.type === "unclear") return unsure(subject.reason);
+  if (subject.type === "mark" || subject.type === "opening") {
+    const was = readYesNo(oldDoc, subject, item);
+    const now = readYesNo(newDoc, subject, item);
     if (!now) return unsure(`Could not find one clear row for "${form.target}" with a column for "${item}" in the new drawing.`, was?.proof ?? null);
-    const yes = /^(Y|YES|X)$/i.test(now.text);
-    const no = /^(N|NO|-)?$/i.test(now.text);
-    if (!yes && !no) return unsure(`The table says "${now.text}", which is not a clear yes or no.`, was?.proof ?? null, now.proof);
+    if (now.yes === null) {
+      return unsure(now.text ? `The table says "${now.text}", which is not a clear yes or no.` : `The table does not show whether it is ${item}.`, was?.proof ?? null, now.proof);
+    }
     return {
-      answer: yes ? "fixed" : "not_fixed",
-      reason: yes ? `The table now marks it as ${item}.` : `The table does not mark it as ${item}.`,
+      answer: now.yes ? "fixed" : "not_fixed",
+      reason: now.yes ? `The table now marks it as ${item}.` : `The table does not mark it as ${item}.`,
       old: was?.proof ?? null, new: now.proof,
     };
   }
@@ -136,7 +178,7 @@ function checkPresent(form: Form, oldDoc: Drawing, newDoc: Drawing): Result {
 export function checkMistake(form: Form, sentence: string, oldDoc: Drawing, newDoc: Drawing): Result {
   switch (form.check_type) {
     case "number": return checkNumber(form, sentence, oldDoc, newDoc);
-    case "present": return checkPresent(form, oldDoc, newDoc);
+    case "present": return checkPresent(form, sentence, oldDoc, newDoc);
     case "other": return unsure("This cannot be checked from the drawing text. Please check it by hand.");
     default: return unsure("This kind of check is not built yet. Please check it by hand.");
   }
