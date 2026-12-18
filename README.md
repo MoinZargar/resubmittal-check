@@ -152,4 +152,12 @@ Git ignores `.env` and `.dev.vars`. Never commit a key.
 
 ## About the drawings
 
-The sample drawing is based on a public pre-approved plan from Los Angeles County Public Works. It was changed for testing and is **not for construction**. This project is not connected to or approved by any city or county.
+The test used free, public, pre-approved plans for small houses, downloaded in December 2026:
+
+| Source | Plans |
+|---|---|
+| [Los Angeles County Public Works](https://dpw.lacounty.gov/building-and-safety/adu/pre-approved) | [Plan A](https://dpw.lacounty.gov/building-and-safety/docs/ADU_A_1200.pdf), [Plan B](https://dpw.lacounty.gov/building-and-safety/docs/ADU_B_1200.pdf), [Plan C](https://dpw.lacounty.gov/building-and-safety/docs/ADU_C_800.pdf) |
+| [City of Sacramento](https://adu.cityofsacramento.org/Shelf-ready-plans) | [Studio](https://adu.cityofsacramento.org/content/dam/cityofsacramento/adu/plan/ADU_STUDIO.pdf), [1 bedroom](https://adu.cityofsacramento.org/content/dam/cityofsacramento/adu/plan/ADU_1_BEDROOM.pdf), [2 bedroom](https://adu.cityofsacramento.org/content/dam/cityofsacramento/adu/plan/ADU_2_BEDROOM.pdf) |
+| [City of Santa Ana](https://santa-ana.gov/pre-approved-adu-plans) | [1 bedroom Craftsman](https://santa-ana.gov/documents/pre-approved-adu-plan-jga-1-bedroom-craftsman/), [1 bedroom Spanish](https://santa-ana.gov/documents/pre-approved-adu-plan-jga-1-bedroom-spanish/), [2 bedroom Contemporary](https://santa-ana.gov/documents/the-pre-approval-adu-plans-program-2-bedroom-contemporary/), [1 bedroom Contemporary](https://santa-ana.gov/documents/the-pre-approval-adu-plans-program-1-bedroom-contemporary/), [1 bedroom](https://santa-ana.gov/documents/the-pre-approval-adu-plans-program-1-bedroom/), [Studio](https://santa-ana.gov/documents/the-pre-approval-adu-plans-program-studio/) |
+
+The plans belong to their owners. Only the sample pair in `samples`, made from Los Angeles County's Plan C, is in this repository. It was changed for testing and is **not for construction**. This project is not connected to or approved by any city or county.
